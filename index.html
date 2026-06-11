@@ -1,0 +1,523 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>❤️ For You</title>
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+
+    body {
+      background: #0d1117;
+      overflow: hidden;
+      font-family: 'Courier New', Courier, monospace;
+      height: 100vh;
+      width: 100vw;
+    }
+
+    /* ── 第一幕：终端窗口 ── */
+    #stage1 {
+      position: fixed;
+      inset: 0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      z-index: 10;
+      background: #0d1117;
+      transition: opacity 1.2s ease;
+    }
+
+    .terminal {
+      width: min(680px, 92vw);
+      background: #161b22;
+      border-radius: 10px;
+      box-shadow: 0 24px 80px rgba(0,0,0,0.7), 0 0 0 1px rgba(255,255,255,0.08);
+      overflow: hidden;
+    }
+
+    .titlebar {
+      background: #21262d;
+      padding: 10px 14px;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      user-select: none;
+    }
+
+    .dot { width: 12px; height: 12px; border-radius: 50%; }
+    .dot-red    { background: #ff5f57; }
+    .dot-yellow { background: #febc2e; }
+    .dot-green  { background: #28c840; }
+
+    .titlebar-text {
+      flex: 1;
+      text-align: center;
+      color: #8b949e;
+      font-size: 13px;
+      margin-left: -60px; /* 视觉居中补偿 */
+    }
+
+    .terminal-body {
+      padding: 18px 20px 22px;
+      font-size: clamp(13px, 2.2vw, 15px);
+      line-height: 1.7;
+      min-height: 260px;
+    }
+
+    /* 语法高亮色 */
+    .kw   { color: #ff7b72; }  /* 关键字 */
+    .fn   { color: #d2a8ff; }  /* 函数名 */
+    .str  { color: #a5d6ff; }  /* 字符串/模板 */
+    .cmt  { color: #8b949e; font-style: italic; } /* 注释 */
+    .num  { color: #79c0ff; }  /* 数字/变量 */
+    .punc { color: #e6edf3; }  /* 标点/正文 */
+    .arrow{ color: #ffa657; }  /* => */
+
+    #code-output {
+      white-space: pre-wrap;
+      word-break: break-all;
+    }
+
+    /* 光标 */
+    #cursor {
+      display: inline-block;
+      width: 9px;
+      height: 1.1em;
+      background: #58a6ff;
+      vertical-align: text-bottom;
+      animation: blink 1s step-end infinite;
+      margin-left: 1px;
+    }
+    @keyframes blink { 50% { opacity: 0; } }
+
+    .exec-line { color: #3fb950; margin-top: 6px; }
+    .exec-msg  { color: #ffa657; }
+
+    /* ── 第二幕 & 第三幕：Canvas + 文字 ── */
+    #stage2 {
+      position: fixed;
+      inset: 0;
+      opacity: 0;
+      transition: opacity 1.2s ease;
+      pointer-events: none;
+    }
+    #stage2.active { opacity: 1; pointer-events: auto; }
+
+    canvas {
+      position: absolute;
+      inset: 0;
+      display: block;
+    }
+
+    /* 表白文字覆盖层 */
+    #love-text {
+      position: absolute;
+      inset: 0;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      pointer-events: none;
+      opacity: 0;
+      transition: opacity 2s ease;
+    }
+    #love-text.show { opacity: 1; }
+
+    .love-main {
+      font-size: clamp(48px, 11vw, 96px);
+      font-weight: 900;
+      color: #fff;
+      text-shadow:
+        0 0 20px #ff6b9d,
+        0 0 50px #ff6b9d,
+        0 0 100px #ff4081;
+      letter-spacing: 0.05em;
+      font-family: 'PingFang SC', 'Microsoft YaHei', sans-serif;
+      animation: heartbeat 1.8s ease-in-out infinite;
+    }
+    @keyframes heartbeat {
+      0%,100% { transform: scale(1); }
+      15%      { transform: scale(1.06); }
+      30%      { transform: scale(1); }
+      45%      { transform: scale(1.04); }
+    }
+
+    .love-code {
+      margin-top: 18px;
+      font-size: clamp(12px, 2.5vw, 16px);
+      color: #8b949e;
+      font-family: 'Courier New', monospace;
+      text-shadow: 0 0 12px rgba(88,166,255,0.5);
+    }
+    .love-code .kw   { color: #ff7b72; }
+    .love-code .fn   { color: #d2a8ff; }
+    .love-code .cmt  { color: #8b949e; font-style: italic; }
+
+    .love-hint {
+      position: absolute;
+      bottom: clamp(16px, 4vh, 32px);
+      font-size: clamp(11px, 2vw, 14px);
+      color: rgba(139,148,158,0.7);
+      letter-spacing: 0.06em;
+    }
+  </style>
+</head>
+<body>
+
+<!-- ── 第一幕 ── -->
+<div id="stage1">
+  <div class="terminal">
+    <div class="titlebar">
+      <div class="dot dot-red"></div>
+      <div class="dot dot-yellow"></div>
+      <div class="dot dot-green"></div>
+      <span class="titlebar-text">love.js — zsh</span>
+    </div>
+    <div class="terminal-body">
+      <div id="code-output"></div><span id="cursor"></span>
+    </div>
+  </div>
+</div>
+
+<!-- ── 第二幕 + 第三幕 ── -->
+<div id="stage2">
+  <canvas id="fireworks"></canvas>
+
+  <div id="love-text">
+    <div class="love-main">我喜欢你</div>
+    <div class="love-code">
+      <span class="kw">while</span>(<span class="kw">true</span>) {
+        <span class="fn">i</span>.love(<span class="fn">you</span>);
+      }
+      <span class="cmt">// 死循环，永不退出</span>
+    </div>
+    <div class="love-hint">点击屏幕，为 TA 放一朵烟花 ✨</div>
+  </div>
+</div>
+
+<script>
+// ============================================================
+//  工具
+// ============================================================
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+
+// ============================================================
+//  第一幕：打字机 + 语法高亮
+// ============================================================
+(async () => {
+  const out = document.getElementById('code-output');
+
+  // 代码段：每个 token = [text, className]
+  const tokens = [
+    ['const ', 'kw'],
+    ['you', 'num'],
+    [' = ', 'punc'],
+    ['universe', 'num'],
+    ['.', 'punc'],
+    ['find', 'fn'],
+    ['(', 'punc'],
+    ['person', 'num'],
+    [' => ', 'arrow'],
+    ['person', 'num'],
+    ['.', 'punc'],
+    ['makes', 'fn'],
+    ['(', 'punc'],
+    ['me', 'num'],
+    [')', 'punc'],
+    ['.', 'punc'],
+    ['smile', 'fn'],
+    ['()', 'punc'],
+    [');\n\n', 'punc'],
+
+    ['while', 'kw'],
+    [' (', 'punc'],
+    ['alive', 'num'],
+    [') {\n', 'punc'],
+    ['  ', 'punc'],
+    ['love', 'fn'],
+    ['(', 'punc'],
+    ['you', 'num'],
+    [');\n', 'punc'],
+    ['}\n\n', 'punc'],
+
+    ['// 编译不会通过，因为这份爱没有终止条件 ❤️\n', 'cmt'],
+
+    ['love', 'fn'],
+    ['.', 'punc'],
+    ['launch', 'fn'],
+    ['();\n', 'punc'],
+  ];
+
+  // 按字符打印，遇到 span 标签整体出现（保证颜色完整）
+  for (const [text, cls] of tokens) {
+    const span = document.createElement('span');
+    span.className = cls;
+    out.appendChild(span);
+
+    for (const ch of text) {
+      span.textContent += ch;
+      // 换行后速度稍快，字符内部正常速度
+      await sleep(ch === '\n' ? 40 : Math.random() * 55 + 30);
+    }
+  }
+
+  // 等待一小段后显示执行行
+  await sleep(600);
+
+  const execLine = document.createElement('div');
+  execLine.className = 'exec-line';
+  execLine.textContent = '$ node love.js';
+  out.appendChild(execLine);
+  await sleep(700);
+
+  const execMsg = document.createElement('div');
+  execMsg.className = 'exec-msg';
+  execMsg.textContent = 'Launching fireworks for you...';
+  out.appendChild(execMsg);
+
+  // 隐藏光标
+  document.getElementById('cursor').style.display = 'none';
+
+  await sleep(1000);
+
+  // 淡出终端，切换到第二幕
+  const s1 = document.getElementById('stage1');
+  s1.style.opacity = '0';
+
+  const s2 = document.getElementById('stage2');
+  s2.classList.add('active');
+
+  // 一秒后完全移除 stage1（不影响点击）
+  await sleep(1300);
+  s1.style.display = 'none';
+
+  // 几秒后显示表白文字
+  await sleep(3500);
+  document.getElementById('love-text').classList.add('show');
+})();
+
+// ============================================================
+//  第二幕：Canvas 烟花
+// ============================================================
+const canvas = document.getElementById('fireworks');
+const ctx = canvas.getContext('2d');
+
+function resize() {
+  canvas.width  = window.innerWidth;
+  canvas.height = window.innerHeight;
+}
+resize();
+window.addEventListener('resize', resize);
+
+// ── 粒子 ──
+class Particle {
+  constructor(x, y, hue, heart = false, angle = null, speed = null) {
+    this.x = x;
+    this.y = y;
+    this.hue = hue;
+    // 心形或随机方向
+    if (heart && angle !== null) {
+      this.vx = Math.cos(angle) * speed;
+      this.vy = Math.sin(angle) * speed;
+    } else {
+      const a = Math.random() * Math.PI * 2;
+      const s = Math.random() * 5 + 1;
+      this.vx = Math.cos(a) * s;
+      this.vy = Math.sin(a) * s;
+    }
+    this.alpha  = 1;
+    this.decay  = Math.random() * 0.012 + 0.008; // 渐隐速度
+    this.radius = Math.random() * 2.5 + 1;
+    this.gravity = 0.06;
+    this.drag    = 0.97;
+  }
+
+  update() {
+    this.vx *= this.drag;
+    this.vy *= this.drag;
+    this.vy += this.gravity;
+    this.x  += this.vx;
+    this.y  += this.vy;
+    this.alpha -= this.decay;
+  }
+
+  draw() {
+    ctx.save();
+    ctx.globalAlpha = Math.max(0, this.alpha);
+    ctx.fillStyle = `hsl(${this.hue}, 100%, 65%)`;
+    ctx.beginPath();
+    ctx.arc(this.x, this.y, this.radius, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
+
+  get dead() { return this.alpha <= 0; }
+}
+
+// ── 火箭 ──
+class Rocket {
+  constructor(x, targetY, hue) {
+    this.x = x;
+    this.y = canvas.height;
+    this.targetY = targetY;
+    this.hue = hue;
+    // 向上速度
+    this.vy = (targetY - canvas.height) / 55;
+    this.vx = (Math.random() - 0.5) * 1.2;
+    this.trail = [];       // 拖尾点
+    this.exploded = false;
+  }
+
+  update() {
+    this.trail.push({ x: this.x, y: this.y });
+    if (this.trail.length > 14) this.trail.shift();
+    this.x += this.vx;
+    this.y += this.vy;
+    this.vy += 0.04; // 轻微重力减速
+  }
+
+  draw() {
+    // 拖尾
+    for (let i = 0; i < this.trail.length; i++) {
+      const t = this.trail[i];
+      const alpha = (i / this.trail.length) * 0.6;
+      ctx.save();
+      ctx.globalAlpha = alpha;
+      ctx.fillStyle = `hsl(${this.hue}, 100%, 70%)`;
+      ctx.beginPath();
+      ctx.arc(t.x, t.y, 2, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+    // 头部
+    ctx.save();
+    ctx.globalAlpha = 1;
+    ctx.fillStyle = `hsl(${this.hue}, 100%, 80%)`;
+    ctx.beginPath();
+    ctx.arc(this.x, this.y, 3, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
+
+  // 到达目标高度时爆炸
+  get shouldExplode() { return this.y <= this.targetY; }
+}
+
+// ── 心形参数方程 ──
+// x = 16sin³t, y = 13cost-5cos2t-2cos3t-cos4t
+function heartPoints(cx, cy, scale, count) {
+  const pts = [];
+  for (let i = 0; i < count; i++) {
+    const t = (i / count) * Math.PI * 2;
+    const hx = 16 * Math.pow(Math.sin(t), 3);
+    const hy = -(13 * Math.cos(t) - 5 * Math.cos(2 * t) - 2 * Math.cos(3 * t) - Math.cos(4 * t));
+    pts.push({ x: cx + hx * scale, y: cy + hy * scale });
+  }
+  return pts;
+}
+
+// ── 爆炸：生成粒子 ──
+function explode(x, y, hue, isHeart = false) {
+  const particles = [];
+  if (isHeart) {
+    const pts = heartPoints(x, y, 5, 80);
+    for (const p of pts) {
+      const dx = p.x - x;
+      const dy = p.y - y;
+      const dist = Math.sqrt(dx * dx + dy * dy) || 1;
+      const speed = Math.random() * 2 + 1.5;
+      const angle = Math.atan2(dy, dx);
+      particles.push(new Particle(x, y, hue, true, angle, speed * (dist / 30)));
+    }
+  } else {
+    const count = Math.floor(Math.random() * 60) + 80;
+    for (let i = 0; i < count; i++) {
+      particles.push(new Particle(x, y, hue));
+    }
+  }
+  return particles;
+}
+
+// ── 主循环状态 ──
+let rockets   = [];
+let particles = [];
+let lastLaunch = 0;
+
+// 自动发射烟花的间隔（ms）
+function autoLaunchInterval() {
+  return Math.random() * 900 + 400;
+}
+
+function launchRocket(x, y) {
+  const hue = Math.random() * 360;
+  // 10% 概率心形
+  const isHeart = Math.random() < 0.10;
+  const tx = x ?? (canvas.width * 0.15 + Math.random() * canvas.width * 0.7);
+  const ty = y ?? (canvas.height * 0.15 + Math.random() * canvas.height * 0.45);
+
+  const rocket = new Rocket(tx, ty, hue);
+  rocket._isHeart = isHeart;
+  rockets.push(rocket);
+}
+
+// 点击/触摸手动放烟花
+canvas.addEventListener('click', e => {
+  const rect = canvas.getBoundingClientRect();
+  launchRocket(e.clientX - rect.left, e.clientY - rect.top);
+});
+canvas.addEventListener('touchstart', e => {
+  e.preventDefault();
+  for (const t of e.touches) {
+    const rect = canvas.getBoundingClientRect();
+    launchRocket(t.clientX - rect.left, t.clientY - rect.top);
+  }
+}, { passive: false });
+
+let nextLaunch = 0;
+
+function loop(now) {
+  // 半透明覆盖实现残影
+  ctx.fillStyle = 'rgba(13,17,23,0.18)';
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+  // 自动发射
+  if (now >= nextLaunch) {
+    launchRocket();
+    nextLaunch = now + autoLaunchInterval();
+  }
+
+  // 更新火箭
+  rockets = rockets.filter(r => {
+    r.update();
+    r.draw();
+    if (r.shouldExplode) {
+      // 爆炸，生成粒子
+      const ps = explode(r.x, r.y, r.hue, r._isHeart);
+      particles.push(...ps);
+      return false; // 移除火箭
+    }
+    return true;
+  });
+
+  // 更新粒子（从末尾反向遍历以便原地删除）
+  for (let i = particles.length - 1; i >= 0; i--) {
+    const p = particles[i];
+    p.update();
+    p.draw();
+    if (p.dead) particles.splice(i, 1);
+  }
+
+  requestAnimationFrame(loop);
+}
+
+// 等 stage2 激活后再开始动画（避免浪费）
+const observer = new MutationObserver(() => {
+  if (document.getElementById('stage2').classList.contains('active')) {
+    observer.disconnect();
+    requestAnimationFrame(loop);
+  }
+});
+observer.observe(document.getElementById('stage2'), { attributes: true });
+</script>
+</body>
+</html>
